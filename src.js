@@ -1,0 +1,148 @@
+import * as T from 'three'
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+const $=s=>document.querySelector(s), scene=new T.Scene(), cam=new T.PerspectiveCamera(50,1,.5,50000)
+const renderer=new T.WebGLRenderer({antialias:true})
+document.body.append(renderer.domElement)
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
+renderer.shadowMap.enabled=true
+renderer.shadowMap.autoUpdate=false
+const controls=new OrbitControls(cam,renderer.domElement)
+controls.maxPolarAngle=Math.PI*.49
+controls.screenSpacePanning=false
+controls.minDistance=3
+controls.maxDistance=4700
+controls.autoRotateSpeed=.45
+scene.background=new T.Color(0xc6deeb)
+scene.fog=new T.FogExp2(0xc6deeb,.00013)
+const sky=new T.Mesh(new T.SphereGeometry(39000,32,24),new T.ShaderMaterial({
+side:T.BackSide,vertexShader:'varying float h;void main(){h=position.y/39000.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:'varying float h;void main(){gl_FragColor=vec4(mix(vec3(.79,.88,.93),vec3(.18,.53,.84),smoothstep(0.,.55,h)),1.);}' }))
+scene.add(sky,new T.HemisphereLight(0xe6f3ff,0xffedd9,1.65))
+const sun=new T.DirectionalLight(0xfff2da,1.95)
+sun.castShadow=true
+sun.shadow.mapSize.set(2048,2048)
+Object.assign(sun.shadow.camera,{left:-470,right:470,top:470,bottom:-470,near:1,far:2300})
+sun.shadow.normalBias=.32
+sun.shadow.bias=-.00012
+scene.add(sun,sun.target)
+let dirty=true
+function redraw(){dirty=true}
+function shadow(){
+ sun.target.position.copy(controls.target)
+ sun.position.copy(controls.target).add(new T.Vector3(-600,850,490))
+ renderer.shadowMap.needsUpdate=true;redraw()
+}
+function resize(){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);redraw()}
+window.onresize=resize;resize()
+controls.addEventListener('change',redraw)
+controls.addEventListener('end',shadow)
+function go(btn,x,z,dx,y,dz){
+ controls.target.set(x,0,z);cam.position.set(x+dx,y,z+dz)
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b===btn))
+ controls.update();shadow()
+}
+for(const [name,...args] of [['市街全景',0,100,-640,700,960],['新発田城',-256,-597,-44,19,17],['市役所',5,228,75,56,88],['駅前',562,606,85,40,-45],['蔵春閣',417,677,-27,20,42],['表門',-86,-528,4,9,32],['歴史図書館',64,-135,32,24,40]]){
+ const btn=document.createElement('button');btn.textContent=name;btn.onclick=()=>go(btn,...args);$('nav').append(btn)
+}
+$('nav button').click()
+function zoom(f){cam.position.sub(controls.target).multiplyScalar(f).add(controls.target);controls.update()}
+$('#plus').onclick=()=>zoom(.7)
+$('#minus').onclick=()=>zoom(1.43)
+$('#north').onclick=()=>{const p=cam.position.sub(controls.target);p.set(0,p.y,Math.hypot(p.x,p.z)).add(controls.target);controls.update()}
+$('#spin').onclick=e=>e.target.classList.toggle('active',controls.autoRotate=!controls.autoRotate)
+const keys=new Set()
+window.addEventListener('keydown',e=>keys.add(e.code))
+window.addEventListener('keyup',e=>{keys.delete(e.code);shadow()})
+window.addEventListener('blur',()=>keys.clear())
+let last=0
+renderer.setAnimationLoop(time=>{
+ const step=Math.min(.08,(time-last)/1000)*Math.max(5,cam.position.y*.65)
+ last=time
+ const move=new T.Vector3(keys.has('KeyD')-keys.has('KeyA'),0,keys.has('KeyS')-keys.has('KeyW'))
+ if(move.lengthSq()){
+ move.normalize().multiplyScalar(step).applyAxisAngle(new T.Vector3(0,1,0),controls.getAzimuthalAngle())
+ controls.target.add(move);cam.position.add(move);redraw()
+ if(controls.target.distanceTo(sun.target.position)>170)shadow()
+ }
+ controls.target.clamp(new T.Vector3(-4600,0,-3500),new T.Vector3(4100,0,4600))
+ controls.update()
+ if(!dirty)return
+ sky.position.copy(cam.position)
+ $('#north').style.transform='rotate('+controls.getAzimuthalAngle()+'rad)'
+ $('#height').textContent='地上 '+Math.round(cam.position.y).toLocaleString()+' m'
+ renderer.render(scene,cam);dirty=false
+})
+const loader=new T.TextureLoader()
+async function texture(path){
+ const t=await loader.loadAsync(path);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t
+}
+async function data(path){
+ let r=await fetch(path)
+ if(!r.ok)throw Error(path)
+ const b=await r.arrayBuffer()
+ return path.endsWith('.gz')&&new Uint8Array(b)[0]===31?new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():b
+}
+function add(g,params,cast=true){
+ const mesh=new T.Mesh(g,new T.MeshLambertMaterial(params))
+ mesh.receiveShadow=true;mesh.castShadow=cast;scene.add(mesh);shadow();return mesh
+}
+async function district(n){
+ const [x,z,size]=n?[-7091,-7069,13501]:[-1546,-1524,2893]
+ const [map,buffer]=await Promise.all([texture(n?'wide.jpg':'center.jpg'),data('c'+n+'.bin.gz')])
+ const ground=add(new T.PlaneGeometry(size,size).rotateX(-Math.PI/2),{map},false)
+ ground.position.set(x+size/2,n?-.15:0,z+size/2)
+ const g=new T.BufferGeometry(),pos=new T.BufferAttribute(new Int16Array(buffer),3)
+ g.setAttribute('position',pos)
+ g.computeVertexNormals()
+ const mesh=add(g,{side:T.DoubleSide})
+ mesh.scale.set(.25,.01,.25)
+ mesh.material.onBeforeCompile=s=>{
+ s.uniforms.photo={value:map}
+ s.vertexShader='varying vec3 world;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nworld=(modelMatrix*vec4(position,1.)).xyz;')
+ s.fragmentShader='uniform sampler2D photo;varying vec3 world;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+ vec2 uvp=(world.xz-vec2(${x}.,${z}.))/${size}.;
+ vec3 roof=texture2D(photo,vec2(uvp.x,1.-uvp.y)).rgb;
+ vec3 norm=normalize(cross(dFdx(world),dFdy(world)));
+ float u=dot(world.xz,vec2(norm.z,-norm.x))/3.25;
+ vec2 panel=fract(vec2(u,world.y/3.1));
+ float windowMask=step(.25,panel.x)*step(panel.x,.78)*step(.34,panel.y)*step(panel.y,.81);
+ windowMask*=1.-smoothstep(180.,460.,length(cameraPosition-world));
+ vec3 wall=mix(vec3(.65,.61,.54),roof,.34)*mix(.62,1.,smoothstep(0.,3.,world.y));
+ diffuseColor.rgb=abs(norm.y)>.7?roof*1.15:mix(wall,vec3(.095,.15,.19),windowMask*.89);
+ `)
+ }
+}
+async function landmark(i){
+ const [map,b]=await Promise.all([texture(i+'.webp'),data(i+'.bin')])
+ map.flipY=false
+ const g=new T.BufferGeometry(),a=new T.InterleavedBuffer(new Float32Array(b),5)
+ g.setAttribute('position',new T.InterleavedBufferAttribute(a,3,0))
+ g.setAttribute('uv',new T.InterleavedBufferAttribute(a,2,3))
+ g.computeVertexNormals();add(g,{map,side:T.DoubleSide})
+}
+async function landscape(){
+ const heights=new Uint16Array(await data('dem.bin')),g=new T.PlaneGeometry(61599,61599,511,511).rotateX(-Math.PI/2)
+ g.translate(-.308*15430,-3,-.167*15430)
+ const p=g.attributes.position
+ for(let i=0;i<p.count;i++)p.setY(i,Math.max(0,heights[i]-10)*T.MathUtils.smoothstep(Math.hypot(p.getX(i),p.getZ(i)),6500,9500)-5)
+ g.computeVertexNormals();add(g,{color:0x537561},false)
+}
+async function forest(){
+ const a=new Int16Array(await data('trees.bin')),obj=new T.Object3D()
+ const trees=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshLambertMaterial({flatShading:false}),a.length/2)
+ const leaf=trees.geometry.attributes.position
+ for(let j=0;j<leaf.count;j++){
+ const v=new T.Vector3().fromBufferAttribute(leaf,j)
+ v.multiplyScalar(.98+.16*Math.sin(v.x*32+v.y*12+v.z*18))
+ leaf.setXYZ(j,v.x,v.y,v.z)
+ }
+ for(let i=0;i<a.length;i+=2){
+ const r=1.5+Math.abs(Math.sin(i*81))*2
+ obj.position.set(a[i],r*1.3,a[i+1]);obj.scale.set(r,r*1.45,r);obj.rotation.y=i;obj.updateMatrix()
+ trees.setMatrixAt(i/2,obj.matrix);trees.setColorAt(i/2,new T.Color().setHSL(.26+.035*Math.sin(i),.38,.145+.055*Math.cos(i)))
+ }
+ trees.castShadow=trees.receiveShadow=true;scene.add(trees);shadow()
+}
+Promise.all([district(0),...Array.from({length:7},(_,i)=>landmark(i))]).then(()=>{
+ $('#load').remove();return Promise.all([landscape(),forest(),district(1)])
+}).catch(e=>{console.error(e);if($('#load'))$('#load').textContent='読込に失敗しました。再読み込みしてください'})
