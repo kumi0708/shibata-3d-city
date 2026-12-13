@@ -1,3 +1,4 @@
+import {castle,grove,turret} from './details.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 const $=s=>document.querySelector(s), scene=new T.Scene(), cam=new T.PerspectiveCamera(50,1,.5,50000)
@@ -7,7 +8,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
 renderer.shadowMap.enabled=true
 renderer.shadowMap.autoUpdate=false
 const controls=new OrbitControls(cam,renderer.domElement)
-controls.maxPolarAngle=Math.PI*.49
+controls.maxPolarAngle=Math.PI*.499
 controls.screenSpacePanning=false
 controls.minDistance=3
 controls.maxDistance=4700
@@ -17,17 +18,20 @@ scene.fog=new T.FogExp2(0xc6deeb,.00013)
 const sky=new T.Mesh(new T.SphereGeometry(39000,32,24),new T.ShaderMaterial({
 side:T.BackSide,vertexShader:'varying float h;void main(){h=position.y/39000.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
 fragmentShader:'varying float h;void main(){gl_FragColor=vec4(mix(vec3(.79,.88,.93),vec3(.18,.53,.84),smoothstep(0.,.55,h)),1.);}' }))
-scene.add(sky,new T.HemisphereLight(0xe6f3ff,0xffedd9,1.65))
-const sun=new T.DirectionalLight(0xfff2da,1.95)
+scene.add(sky,new T.HemisphereLight(0xe6f3ff,0xffedd9,1.34))
+const sun=new T.DirectionalLight(0xfff2da,2.24)
 sun.castShadow=true
 sun.shadow.mapSize.set(2048,2048)
 Object.assign(sun.shadow.camera,{left:-470,right:470,top:470,bottom:-470,near:1,far:2300})
-sun.shadow.normalBias=.32
-sun.shadow.bias=-.00012
+sun.shadow.normalBias=.08
+sun.shadow.bias=-.000018
 scene.add(sun,sun.target)
 let dirty=true
 function redraw(){dirty=true}
 function shadow(){
+ const extent=Math.min(580,Math.max(80,controls.getDistance()*1.45))
+ Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent})
+ sun.shadow.camera.updateProjectionMatrix()
  sun.target.position.copy(controls.target)
  sun.position.copy(controls.target).add(new T.Vector3(-600,850,490))
  renderer.shadowMap.needsUpdate=true;redraw()
@@ -37,14 +41,14 @@ window.onresize=resize;resize()
 controls.addEventListener('change',redraw)
 controls.addEventListener('end',shadow)
 function go(btn,x,z,dx,y,dz){
- controls.target.set(x,0,z);cam.position.set(x+dx,y,z+dz)
+ controls.target.set(x,z===-597?8:0,z);cam.position.set(x+dx,y,z+dz)
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b===btn))
  controls.update();shadow()
 }
-for(const [name,...args] of [['市街全景',0,100,-640,700,960],['新発田城',-256,-597,-44,19,17],['市役所',5,228,75,56,88],['駅前',562,606,85,40,-45],['蔵春閣',417,677,-27,20,42],['表門',-86,-528,4,9,32],['歴史図書館',64,-135,32,24,40]]){
+for(const [name,...args] of [['市街全景',0,100,-640,700,960],['新発田城',-256,-597,-39,8,6],['市役所',5,228,75,56,88],['駅前',562,606,85,40,-45],['蔵春閣',417,677,-27,20,42],['表門',-86,-528,4,9,32],['歴史図書館',64,-135,32,24,40]]){
  const btn=document.createElement('button');btn.textContent=name;btn.onclick=()=>go(btn,...args);$('nav').append(btn)
 }
-$('nav button').click()
+$('nav').children[1].click()
 function zoom(f){cam.position.sub(controls.target).multiplyScalar(f).add(controls.target);controls.update()}
 $('#plus').onclick=()=>zoom(.7)
 $('#minus').onclick=()=>zoom(1.43)
@@ -64,10 +68,12 @@ renderer.setAnimationLoop(time=>{
  controls.target.add(move);cam.position.add(move);redraw()
  if(controls.target.distanceTo(sun.target.position)>170)shadow()
  }
- controls.target.clamp(new T.Vector3(-4600,0,-3500),new T.Vector3(4100,0,4600))
+ controls.target.clamp(new T.Vector3(-4600,0,-3500),new T.Vector3(4100,12,4600))
  controls.update()
  if(!dirty)return
  sky.position.copy(cam.position)
+ const moat=scene.getObjectByName("moat")
+ if(moat)moat.visible=Math.hypot(cam.position.x+210,cam.position.z+550,cam.position.y)<520
  $('#north').style.transform='rotate('+controls.getAzimuthalAngle()+'rad)'
  $('#height').textContent='地上 '+Math.round(cam.position.y).toLocaleString()+' m'
  renderer.render(scene,cam);dirty=false
@@ -88,14 +94,17 @@ function add(g,params,cast=true){
 }
 async function district(n){
  const [x,z,size]=n?[-7091,-7069,13501]:[-1546,-1524,2893]
- const [map,buffer]=await Promise.all([texture(n?'wide.jpg':'center.jpg'),data('c'+n+'.bin.gz')])
+ const [map,buffer,hips]=await Promise.all([texture(n?'wide.jpg':'center.jpg'),data('c'+n+'.bin.gz'),data('r'+n+'.bin.gz')])
  const ground=add(new T.PlaneGeometry(size,size).rotateX(-Math.PI/2),{map},false)
  ground.position.set(x+size/2,n?-.15:0,z+size/2)
- const g=new T.BufferGeometry(),pos=new T.BufferAttribute(new Int16Array(buffer),3)
- g.setAttribute('position',pos)
+ const vertices=new Int16Array((buffer.byteLength+hips.byteLength)/2)
+ vertices.set(new Int16Array(buffer));vertices.set(new Int16Array(hips),buffer.byteLength/2)
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+ g.scale(.25,.01,.25)
  g.computeVertexNormals()
  const mesh=add(g,{side:T.DoubleSide})
- mesh.scale.set(.25,.01,.25)
+ 
  mesh.material.onBeforeCompile=s=>{
  s.uniforms.photo={value:map}
  s.vertexShader='varying vec3 world;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nworld=(modelMatrix*vec4(position,1.)).xyz;')
@@ -108,13 +117,29 @@ async function district(n){
  float windowMask=step(.25,panel.x)*step(panel.x,.78)*step(.34,panel.y)*step(panel.y,.81);
  windowMask*=1.-smoothstep(180.,460.,length(cameraPosition-world));
  vec3 wall=mix(vec3(.65,.61,.54),roof,.34)*mix(.62,1.,smoothstep(0.,3.,world.y));
- diffuseColor.rgb=abs(norm.y)>.7?roof*1.15:mix(wall,vec3(.095,.15,.19),windowMask*.89);
+ float detail=1.-smoothstep(80.,340.,length(cameraPosition-world));
+ float frame=step(.022,abs(panel.x-.52))*step(.025,abs(panel.y-.64));
+ float glint=pow(1.-abs(dot(normalize(cameraPosition-world),norm)),3.);
+ float shade=fract(sin(floor(u)*12.3+floor(world.y/3.1)*9.)*413.2);
+ vec3 glass=mix(vec3(.038,.067,.09)+.085*shade,vec3(.34,.48,.58),glint);
+ vec3 pane=mix(vec3(.24,.23,.22),glass,mix(1.,frame,detail));
+ wall*=1.-detail*.21*step(.955,panel.y);
+ wall*=1.-detail*.14*step(.935,fract(u*4.));
+ float tile=1.-detail*.21*step(.85,fract((world.x+world.z)*4.));
+ diffuseColor.rgb=abs(norm.y)>.7?roof*1.06*tile:mix(wall,pane,windowMask);
  `)
  }
 }
 async function landmark(i){
  const [map,b]=await Promise.all([texture(i+'.webp'),data(i+'.bin')])
  map.flipY=false
+ if(i===1){
+ const points=new Float32Array(b)
+ for(let j=0;j<points.length;j+=5){
+ if(points[j]<-230)points[j+1]+=4.6
+ else if(points[j]<-135)points[j+1]+=3.5
+ }
+ }
  const g=new T.BufferGeometry(),a=new T.InterleavedBuffer(new Float32Array(b),5)
  g.setAttribute('position',new T.InterleavedBufferAttribute(a,3,0))
  g.setAttribute('uv',new T.InterleavedBufferAttribute(a,2,3))
@@ -128,21 +153,22 @@ async function landscape(){
  g.computeVertexNormals();add(g,{color:0x537561},false)
 }
 async function forest(){
- const a=new Int16Array(await data('trees.bin')),obj=new T.Object3D()
- const trees=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshLambertMaterial({flatShading:false}),a.length/2)
- const leaf=trees.geometry.attributes.position
- for(let j=0;j<leaf.count;j++){
- const v=new T.Vector3().fromBufferAttribute(leaf,j)
- v.multiplyScalar(.98+.16*Math.sin(v.x*32+v.y*12+v.z*18))
- leaf.setXYZ(j,v.x,v.y,v.z)
- }
- for(let i=0;i<a.length;i+=2){
- const r=1.5+Math.abs(Math.sin(i*81))*2
- obj.position.set(a[i],r*1.3,a[i+1]);obj.scale.set(r,r*1.45,r);obj.rotation.y=i;obj.updateMatrix()
- trees.setMatrixAt(i/2,obj.matrix);trees.setColorAt(i/2,new T.Color().setHSL(.26+.035*Math.sin(i),.38,.145+.055*Math.cos(i)))
- }
- trees.castShadow=trees.receiveShadow=true;scene.add(trees);shadow()
+ grove(scene,new Int16Array(await data('trees.bin')));shadow()
 }
-Promise.all([district(0),...Array.from({length:7},(_,i)=>landmark(i))]).then(()=>{
- $('#load').remove();return Promise.all([landscape(),forest(),district(1)])
+turret(scene)
+async function clouds(){
+ const t=await texture('sky.jpg')
+ sky.material=new T.ShaderMaterial({side:T.BackSide,uniforms:{clouds:{value:t}},
+ vertexShader:'varying vec2 coord;void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`uniform sampler2D clouds;
+ varying vec2 coord;
+ void main(){
+ vec3 c=texture2D(clouds,vec2(coord.x,.56+max(0.,coord.y-.5)*.88)).rgb;
+ gl_FragColor=vec4(mix(vec3(.56,.73,.82),c,smoothstep(.5,.57,coord.y)),1.);
+ #include <colorspace_fragment>
+ }`})
+ redraw()
+}
+Promise.all([district(0),castle(scene,texture).then(shadow),clouds(),forest(),...Array.from({length:7},(_,i)=>landmark(i))]).then(()=>{
+ $('#load').remove();return Promise.all([landscape(),district(1)])
 }).catch(e=>{console.error(e);if($('#load'))$('#load').textContent='読込に失敗しました。再読み込みしてください'})

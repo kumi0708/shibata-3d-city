@@ -2,7 +2,9 @@
 
 [ブラウザで新発田市を開く](https://kumi0708.github.io/shibata-3d-city/)
 
-新潟県新発田市の中心市街地を、Three.jsで立体表示します。WebGL 2対応ブラウザでご覧ください。初回は合計約40 MBを段階的に読み込みます。
+新潟県新発田市の中心市街地を、Three.jsで立体表示します。WebGL 2対応ブラウザでご覧ください。初回は合計約45 MBを段階的に読み込みます。
+
+![新発田城](castle.jpg)
 
 ![市街全景](preview.jpg)
 
@@ -22,3 +24,7 @@
 ## 開発
 
 Node.js 24で npm ci を実行し、npm run dev で起動します。npm run build で dist に出力します。GitHub Pages は gh-pages ブランチのルートを配信します。
+
+## 景観の補足
+
+三階櫓の瓦、軒、格子、石垣、堀の一部の水面は、PLATEAUの形状と航空写真を参考に追加した推定表現です。矩形に近い低層建物5,336件には推定の寄棟屋根を加えています。樹木は枝葉を描いた面を立体的に組み合わせています。空と石材は Poly Haven の [Kloppenheim 06](https://polyhaven.com/a/kloppenheim_06) と [Stone Wall](https://polyhaven.com/a/stone_wall) を使用しました。現地で撮影された空や石材ではありません。
