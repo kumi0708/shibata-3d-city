@@ -1,3 +1,4 @@
+import {season,clock} from './environment.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
@@ -34,6 +35,17 @@ export function grove(scene,a){
  const obj=new T.Object3D()
  for(let type=0;type<3;type++){
   const material=new T.MeshLambertMaterial({map:canopy(431+type*35),alphaTest:.32,side:T.DoubleSide})
+  material.onBeforeCompile=s=>{
+   Object.assign(s.uniforms,{season,clock})
+   s.vertexShader='uniform float clock;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.x+=.009*position.y*position.y*sin(clock*1.6+instanceMatrix[3].x*.4+position.y);')
+   s.fragmentShader='uniform float season;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    float v=diffuseColor.g;
+    if(vMapUv.y>.22){
+     if(season<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.61,.69)*(.32+v*4.),.87);
+     if(season>1.5&&season<2.5) diffuseColor.rgb=vec3(v*2.8,v*.71,v*.08);
+     if(season>2.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.95,.97,1.),smoothstep(.02,.16,v));
+    }`)
+  }
   const trees=new T.InstancedMesh(new T.PlaneGeometry(1,1).translate(0,.5,0),material,a.length)
   let k=0
   for(let i=type*2;i<a.length;i+=6){
@@ -60,11 +72,11 @@ export async function castle(scene,texture){
  const shape=new T.Shape(pts.map(([x,y])=>new T.Vector2(-350+x*.471,700-y*.471)))
  const water=new Reflector(new T.ShapeGeometry(shape),{textureWidth:768,textureHeight:512,multisample:0,clipBias:.00005})
  water.rotation.x=-Math.PI/2;water.position.y=.085
- const mat=water.material
+ const mat=water.material;mat.uniforms.clock=clock
  mat.vertexShader='varying vec2 shore;\n'+mat.vertexShader.replace('vUv =','shore=position.xy;vUv =')
- mat.fragmentShader='varying vec2 shore;\n'+mat.fragmentShader.replace('vec4 base = texture2DProj( tDiffuse, vUv );',`
+ mat.fragmentShader='uniform float clock;varying vec2 shore;\n'+mat.fragmentShader.replace('vec4 base = texture2DProj( tDiffuse, vUv );',`
  vec2 uv=vUv.xy/vUv.w;
- float wave=sin(shore.y*18.+sin(shore.x*4.))*sin(shore.x*7.+shore.y*12.)+sin(shore.x*23.-shore.y*25.)*.45;
+ float wave=sin(shore.y*18.+clock*1.4+sin(shore.x*4.))*sin(shore.x*7.+shore.y*12.)+sin(shore.x*23.-shore.y*25.+clock)*.45;
  vec4 base=texture2D(tDiffuse,uv+vec2(.001,.004)*wave);
  `).replace('blendOverlay( base.rgb, color )','mix(vec3(.023,.071,.065),base.rgb,.45)+wave*.009')
  water.name='moat';scene.add(water)
